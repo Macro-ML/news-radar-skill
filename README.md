@@ -1,4 +1,5 @@
 # News Radar — Real-Time World News Skill
+Live demo: https://news-radar-day.pages.dev/
 
 Give your AI agent a live news sense. News Radar scans ~50
 international sources every 15 minutes, deduplicates by event,
@@ -20,6 +21,14 @@ is measured by sampled audit — 96.3% and 95.4% in two consecutive
 rounds (lenient calibre, December 2026).
 
 ## Install
+
+```bash
+git clone https://github.com/Macro-ML/news-radar-skill.git
+```
+
+Or download the ZIP from the repository page. No API key needed.
+
+
 
 Copy this folder into your agent's skills directory. Requirements:
 Python 3 (standard library only). Nothing to pip-install, no key.
