@@ -10,6 +10,7 @@ no scraping, no API key, no model quota spent on classification.
 - **Live display:** https://news-radar-day.pages.dev/
 - **Dataset:** https://news-radar-day.pages.dev/news.json
 - **Price:** Free
+- **Also available free on Capafy:** https://capafy.ai/agent/news-radar/7517123359
 
 ## Why
 
