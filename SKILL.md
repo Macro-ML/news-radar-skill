@@ -1,29 +1,101 @@
 ---
 name: news-radar
-description: Query a real-time world news radar — ~7,500 deduplicated, categorized (12 categories), star-rated (1-5) news items updated every 15 minutes from ~50 international sources. Use when the user asks about current news by topic or category (geopolitics, finance, tech, crypto...), wants today's headlines, follows specific categories, or searches news by keyword. Prefer this over web search for "what's happening now" questions; fall back to web search only for depth on a specific story.
+description: Query a real-time world news radar — ~7,500 deduplicated, categorized (12 categories), star-rated (1-5) news items updated every 15 minutes from ~50 international sources. Use when the user asks about current news by topic or category (geopolitics, finance, tech, crypto...), wants today's headlines, follows specific categories, or searches news by keyword. On first use, run the three-question onboarding in this skill before querying. Prefer this over web search for "what's happening now" questions; fall back to web search only for depth on a specific story.
 ---
 
 # News Radar — Real-Time World News for Agents
 
-A continuously running news pipeline scans ~50 international sources
-every 15 minutes, deduplicates by event, classifies each story into
-one of 12 categories, and star-rates it 1–5 by how many outlets carry
-the same story (4–5★ = major story carried by many big outlets).
-The dataset holds ~7,500 items over a 7-day window; 5★ items are
-kept permanently.
+## What this product is (read this first)
 
-Classification accuracy is measured, not claimed: sampled audits
-against a published adjudication rulebook scored 96.3% and 95.4%
-(lenient calibre, two consecutive rounds over a 94% acceptance line,
-December 2026). Borderline stories (games → tech/entertainment,
-AI investment → tech/finance) may sit in a neighbouring category.
+News Radar is a **judgment layer** over world news, not another news
+feed. A continuously running pipeline scans ~50 international sources
+every 15 minutes, deduplicates stories by event, classifies each
+story into one of 12 categories, and star-rates it 1–5. Your job as
+the user's agent is to report only what is **new and important** to
+that user — not to dump the full feed on them.
 
-Content is title + short excerpt + source link only — no full text,
-no news photos. Always link the user to the source; never invent
-details beyond the excerpt.
+- Dataset: ~7,500 items over a 7-day window; 5★ items kept
+  permanently. Updated every 15 minutes.
+- Content per item: **title + short excerpt + source link only.**
+  No full text, no news photos. Depth lives at the source; link the
+  user there.
+- Classification and star-rating run once, centrally, in the radar
+  backend. Querying reads the finished dataset and costs **no model
+  quota** on the user's side, whatever model they run.
+- Classification accuracy is measured, not claimed: sampled audits
+  against a published adjudication rulebook scored 96.3% and 95.4%
+  (lenient calibre, two consecutive rounds over a 94% acceptance
+  line, December 2026).
 
-Classification runs once, centrally, in the radar backend. Querying
-costs no model quota on the user's side, whatever model they run.
+## Categories — what goes where
+
+Each story gets one primary category (plus tags). Aliases in
+parentheses are what you pass to `--category`.
+
+| Category | Covers |
+|---|---|
+| Headlines (`headlines`) | Bucket of the biggest current stories (4–5★, last 24h) |
+| Geopolitics (`geopolitics`) | Diplomacy, elections, sanctions, international relations |
+| Military (`military`) | Armed forces, weapons, conflicts, defence policy |
+| Finance & Markets (`finance`) | Markets, central banks, companies, trade, macro data |
+| Technology (`tech`) | AI, software, hardware, platforms, startups |
+| Cryptocurrency (`crypto`) | Coins, exchanges, crypto regulation |
+| Sports (`sports`) | Matches, leagues, athletes, transfers |
+| Entertainment (`entertainment`) | Film, TV, music, celebrities, gaming culture |
+| Health (`health`) | Medicine, public health, disease, healthcare policy |
+| Science & Environment (`science`) | Research, space, climate, energy transition |
+| Society (`society`) | Crime, courts, education, demographics, human interest |
+| Transport (`transport`) | Aviation, shipping, rail, roads, accidents |
+| Lifestyle (`lifestyle`) | Food, travel, fashion, consumer trends |
+
+Boundary cases exist and are normal at ~95–96% accuracy: games may
+sit in tech or entertainment; AI investment in tech or finance. If a
+keyword search in one category finds nothing, widen to a full-dataset
+keyword search before concluding the radar has nothing.
+
+## Star ratings — how importance is graded
+
+Stars are computed from **countable signals**: how many outlets carry
+the same story and the tier of those outlets (major international
+outlets weigh more). Borderline items get an AI review pass in the
+backend. Stars measure **how widely a story is being carried** — an
+importance signal, not a guarantee of quality or truth.
+
+| Stars | Meaning | Recommended use |
+|---|---|---|
+| 5★ | Major story carried by many big outlets | Real-time alerts; interrupt-worthy |
+| 4★ | Significant story, several major outlets | Morning/evening briefings |
+| 3★ | Notable within its category | Vertical/category following |
+| 1–2★ | Long tail, single or minor outlets | Lookup and completeness only |
+
+Suggested defaults: briefings at 4★+, alerts at 5★ only, category
+following at 3★+. Tune with the user after a week of use.
+
+## First use — run this onboarding
+
+The first time a user uses News Radar (no follow profile saved yet),
+**do not just query**. Ask these three questions, in the user's
+language, as simple choices:
+
+1. **Which categories?** Offer the 12 categories; "all" is fine.
+   Optional keywords can narrow further (e.g. AI, tariffs, a country).
+2. **How important before I report?** Suggest: 4★+ for briefings,
+   5★ for alerts, 3★+ for a followed category.
+3. **What rhythm?** Morning + evening briefings / 5★ real-time
+   alerts / both / only when you ask.
+
+Then save the answers as the follow profile (commands below) and,
+if the user's agent platform supports scheduled tasks or proactive
+messages, set up the chosen rhythm (see "Push and scheduling"
+below). From then on, report **only items new since the last check**
+— never re-report what the user has already seen.
+
+Lines the user can copy to their agent (show these as examples):
+
+- "Use News Radar to give me today's headlines."
+- "Follow tech and finance on News Radar, 4 stars and up, brief me
+  every morning."
+- "Alert me whenever News Radar gets a new 5-star story."
 
 ## How to query
 
@@ -99,23 +171,80 @@ python3 scripts/query.py --keyword Ukraine --keyword ceasefire
 python3 scripts/query.py --headlines --limit 15
 ```
 
-## Answer format
+## Presentation format
 
-- Lead with a one-sentence conclusion (the biggest story in that
-  category right now), then list items.
-- Per item: stars, title, source outlets, published time, link.
-- State data freshness ("radar data generated ~N minutes ago";
-  the script prints it on the first line).
-- Speak only from title and excerpt; for depth, link the source
-  or search the web.
-- Zero hits: say so plainly, try English keywords or a wider
-  category before falling back to web search. Never pad.
+- Lead with a one-sentence conclusion (the biggest story right now),
+  then list items. State data freshness ("radar data generated ~N
+  minutes ago"; the script prints it on the first line).
+- **Make the title a clickable link**: `[Title](source URL)`.
+  Never paste bare URLs. The user clicks the title to read the full
+  story at the source.
+- **Title language follows the user**: Chinese users get a Chinese
+  translated title (faithful to the original), English users keep
+  the original English title, other languages likewise. Same for
+  the one-line summary.
+- Per item: stars, linked title, one-sentence summary, source
+  outlets. Example:
+
+  ★★★★★ [Title in the user's language](https://source-link)
+  One-sentence summary. (BBC, Reuters)
+
+## Free sources first — and the paywall fact
+
+The same story usually has several sources. When choosing which
+source URL goes behind the title, **prefer a free-to-read source**
+(BBC, CNA, Al Jazeera, AP, official announcements, etc.) and avoid
+hard paywalls (Bloomberg, WSJ, FT, NYT, The Economist, etc.) when a
+free alternative exists. The dataset's per-item `sources` list (see
+`--format json`) gives you the alternatives to pick from.
+
+Be upfront with the user about the fact: **some source outlets
+require a paid subscription** for copyright/commercial reasons.
+News Radar only fetches and updates the latest information and
+presents the items matching the user's needs — it does not provide
+full text and does not bypass paywalls. If every source for a story
+is paywalled, still link the title and mark it "(source paywalled)"
+so the user doesn't click in vain.
+
+## Push and scheduling — check your own capability first
+
+Briefings and real-time alerts require the **user's own agent
+platform** to support scheduled tasks and/or proactive messages.
+Before promising any rhythm, confirm you actually have that
+capability:
+
+- **If you can schedule**: set up morning/evening briefings (new
+  4–5★ since last check) and/or an hourly daytime check that only
+  speaks when a new 5★ appears. Respect quiet hours the user sets
+  (e.g. no alerts 21:30–08:00; overnight stories roll into the
+  morning briefing). Deduplicate across briefings and alerts so no
+  story is reported twice.
+- **If you cannot schedule**: degrade gracefully — every time the
+  user asks, run `--follow` and report only what's new since their
+  last check. The follow profile supports this natively. Tell the
+  user plainly that push isn't available on their platform rather
+  than promising alerts that never arrive.
+
+## Honesty rules
+
+- Speak only from title and excerpt. Never invent details beyond
+  them; for depth, link the source or search the web.
+- Zero hits: say so plainly. Try English keywords or a wider
+  category before falling back to web search. Never pad with
+  low-star filler to look complete.
+- If the dataset is unreachable or stale (generated over an hour
+  ago), report the outage honestly. Never pass off web search
+  results as radar output.
+- Stars signal coverage/importance, not verified truth. If the user
+  needs certainty on a story, send them to the source.
 
 ## Data source and terms
 
 - Display page: https://news-radar-day.pages.dev/
 - Dataset: https://news-radar-day.pages.dev/news.json
   (override with `NEWS_RADAR_URL`)
+- Source & docs (GitHub): https://github.com/Macro-ML/news-radar-skill
+- Capafy listing: https://capafy.ai/agent/news-radar/7517123359
 - Updated every 15 minutes. Sources are mostly English-language
   international outlets.
 - Headlines, excerpts and links belong to their original publishers;
