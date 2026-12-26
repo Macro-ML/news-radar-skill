@@ -28,6 +28,7 @@ Categories (English aliases; the dataset's native Chinese names also work):
   entertainment, health, science, society, transport, lifestyle
 """
 import argparse
+import gzip
 import json
 import os
 import sys
@@ -160,29 +161,49 @@ def load_data(force=False):
             meta = json.load(f)
     except (OSError, ValueError):
         pass
-    req = urllib.request.Request(url)
-    req.add_header("User-Agent", "news-radar-skill/1.0")
-    if meta.get("etag") and meta.get("source") == url \
-            and os.path.exists(CACHE_FILE):
-        req.add_header("If-None-Match", meta["etag"])
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-            return data, _write_cache(data, url, resp.headers.get("ETag"))
-    except urllib.error.HTTPError as e:
-        if e.code == 304 and os.path.exists(CACHE_FILE):
-            with open(CACHE_FILE, encoding="utf-8") as f:
-                data = json.load(f)
-            return data, _write_cache(data, url, meta.get("etag"))
-        raise SystemExit(f"News Radar fetch failed: HTTP {e.code} from {url}")
-    except (urllib.error.URLError, TimeoutError, ValueError) as e:
-        if os.path.exists(CACHE_FILE):
-            with open(CACHE_FILE, encoding="utf-8") as f:
-                data = json.load(f)
-            meta = _write_cache(data, url, meta.get("etag"))
-            meta["stale_fallback"] = str(e)
-            return data, meta
-        raise SystemExit(f"News Radar fetch failed: {e} ({url})")
+    # news.json is ~10 MB; a single resp.read() intermittently dies with
+    # http.client.IncompleteRead and falls back to a stale cache. Read in
+    # chunks, accept gzip so far fewer bytes cross the wire, and retry
+    # transient failures before giving up to the stale-cache fallback.
+    last_exc = None
+    for attempt in range(3):
+        req = urllib.request.Request(url)
+        req.add_header("User-Agent", "news-radar-skill/1.0")
+        req.add_header("Accept-Encoding", "gzip")
+        if meta.get("etag") and meta.get("source") == url \
+                and os.path.exists(CACHE_FILE):
+            req.add_header("If-None-Match", meta["etag"])
+        try:
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                chunks = []
+                while True:
+                    chunk = resp.read(262144)
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                raw = b"".join(chunks)
+                if resp.headers.get("Content-Encoding") == "gzip":
+                    raw = gzip.decompress(raw)
+                data = json.loads(raw.decode("utf-8"))
+                return data, _write_cache(data, url, resp.headers.get("ETag"))
+        except urllib.error.HTTPError as e:
+            if e.code == 304 and os.path.exists(CACHE_FILE):
+                with open(CACHE_FILE, encoding="utf-8") as f:
+                    data = json.load(f)
+                return data, _write_cache(data, url, meta.get("etag"))
+            raise SystemExit(f"News Radar fetch failed: HTTP {e.code} from {url}")
+        except Exception as e:  # noqa: BLE001 - retry, then fall through
+            last_exc = e
+            if attempt < 2:
+                time.sleep(1 + attempt)
+    e = last_exc
+    if os.path.exists(CACHE_FILE):
+        with open(CACHE_FILE, encoding="utf-8") as f:
+            data = json.load(f)
+        meta = _write_cache(data, url, meta.get("etag"))
+        meta["stale_fallback"] = str(e)
+        return data, meta
+    raise SystemExit(f"News Radar fetch failed: {e} ({url})")
 
 
 def parse_time(s):
